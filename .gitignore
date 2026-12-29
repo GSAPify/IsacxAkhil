@@ -67,3 +67,4 @@ checkpoints/
 # Rust
 **/target/
 
+MUJOCO_LOG.TXT
