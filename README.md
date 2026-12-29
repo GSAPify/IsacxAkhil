@@ -2,6 +2,50 @@
 
 Monorepo for simulation-oriented robotics work: **Python** (Isaac Sim ecosystem, YOLO training/export) and **Rust** (fast ONNX inference via [`vision-inference`](rust/crates/vision-inference)).
 
+## Run a depth-guided pick and place
+
+The CPU demo drives the Franka Panda model in MuJoCo. The overhead depth camera
+locates a rectangular parcel. The controller solves damped least-squares inverse
+kinematics at eight waypoints, then uses position actuators to close the fingers,
+lift, move, release and retract. Friction holds the object. The controller never
+attaches it to the hand or writes its pose. The green patch marks the target.
+
+From a Python 3.11 virtual environment at the repository root, run once:
+
+```sh
+python -m pip install -e ".[demo]"
+git clone --filter=blob:none --no-checkout https://github.com/google-deepmind/mujoco_menagerie.git runs/models
+git -C runs/models sparse-checkout set franka_emika_panda
+git -C runs/models checkout 0b8773ab17a2472e819ac366cd9f73d4df352435
+```
+
+Then run:
+
+```sh
+python scripts/panda_pick.py runs/models/franka_emika_panda --video
+```
+
+On Linux without a display, prepend `xvfb-run -a`. The model comes from
+[MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/0b8773ab17a2472e819ac366cd9f73d4df352435/franka_emika_panda)
+under its own license. See `runs/panda/` for RGB, optical depth in millimetres,
+a video and JSON metrics. A nonzero exit signals an error or failed trial.
+Use `--angle -20 --offset -0.025 --out runs/second` to vary the initial yaw
+(degrees) and x offset (metres). Omit `--video` for faster trials.
+
+Reproduce the [ten-case sweep](docs/results/panda.csv) with
+`python scripts/benchmark_panda.py runs/models/franka_emika_panda`.
+On Apple Silicon with Python 3.11 and MuJoCo 3.17.0, all ten trials passed
+with final XY error between 2.25 and 2.62 mm. These are deterministic scene
+variations with one parcel, not independent real-world trials.
+
+Success requires a box centre above 120 mm at lift, a final horizontal miss
+under 25 mm, and a settled centre height within 4 mm of 25 mm. The pose
+estimate uses a single frame before motion. Assumptions include gravity
+compensation, known camera calibration, a level plane and one isolated
+upright box with a rectangular top. This tests a constrained simulated grasp.
+Arbitrary 6-DoF YCB recognition, collision-aware planning and physical hardware
+validation remain open.
+
 ## Project goal
 
 Build a portfolio-grade sim-to-real 6-DoF object pose estimation stack around Isaac Sim, YCB objects, synthetic data, pose estimation, tracking, latency measurement, and a small Rust systems component. The realistic working assumption is **10-15 focused hours per week** alongside a day job, so honest delivery is **12-16 weeks**.
