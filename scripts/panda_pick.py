@@ -21,7 +21,7 @@ HOME = [0, -0.25, 0, -1.95, 0, 1.70, 0.7854, 0.04, 0.04]
 WIDTH, HEIGHT = 640, 480
 
 
-def scene(folder: Path, angle: float, offset: float):
+def scene(folder: Path, angle: float, offset: float, extra: str = ""):
     xml = ET.parse(folder / "panda.xml").getroot()
     xml.find("compiler").set("meshdir", str((folder / "assets").resolve()))
     xml.remove(xml.find("keyframe"))
@@ -30,6 +30,7 @@ def scene(folder: Path, angle: float, offset: float):
     world = xml.find("worldbody")
     for elem in ET.fromstring(f"""
     <extra>
+      {extra}
       <light pos=".2 -.4 1.5" dir="0 0 -1" directional="true"/>
       <geom type="plane" size="0 0 .1" rgba=".13 .18 .26 1"/>
       <geom type="box" pos="{GOAL[0]} {GOAL[1]} 0" size=".085 .075 .0002"
