@@ -46,6 +46,39 @@ upright box with a rectangular top. This tests a constrained simulated grasp.
 Arbitrary 6-DoF YCB recognition, collision-aware planning and physical hardware
 validation remain open.
 
+## Isaac Sim 5.1 acceptance run (GPU validation pending)
+
+Use the full RTX-enabled Isaac environment described below, separate from the
+MuJoCo environment. Run from the repository root after activating that venv.
+
+```powershell
+python -m pip install -e . "pillow>=10" "numpy==1.26.0"
+python scripts/sim/panda_depth_pick.py
+```
+
+The scene uses one axis-aligned parcel and a fixed downward USD camera. The
+[Isaac camera](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/py/source/extensions/isaacsim.sensors.camera/docs/index.html)
+provides calibration and distance to the image plane. The
+[Franka controller](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/core_api_tutorials/tutorial_core_adding_manipulator.html)
+gets its pickup location from the saved depth image. Wrist orientation is fixed.
+A pass requires controller completion, initial pose error under 10 mm, a lift
+above 120 mm, horizontal miss under 25 mm and final centre height within 5 mm
+of 25 mm. Inspect `runs/isaac/<timestamp>/metrics.json` for `success: true`.
+A missing file, renderer crash or timeout is not a pass. The lightweight
+physics-only Kit configuration cannot validate an RTX sensor.
+
+Replay a saved frame on a laptop with the dev dependencies:
+
+```sh
+python -m isaacx.perception.replay runs/isaac/<timestamp>
+```
+
+Replace the last path with a real capture directory. For the older
+`ycb-capture` metadata format, pass `--table-z 0.4` and verify the camera is
+overhead with image right along world X. Legacy FOV is nominal. The estimator
+requires one upright rectangular object with its full top face visible.
+Replay ignores object ground truth and never commands hardware.
+
 ## Project goal
 
 Build a portfolio-grade sim-to-real 6-DoF object pose estimation stack around Isaac Sim, YCB objects, synthetic data, pose estimation, tracking, latency measurement, and a small Rust systems component. The realistic working assumption is **10-15 focused hours per week** alongside a day job, so honest delivery is **12-16 weeks**.
