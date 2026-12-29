@@ -2,6 +2,46 @@
 
 Monorepo for simulation-oriented robotics work: **Python** (Isaac Sim ecosystem, YOLO training/export) and **Rust** (fast ONNX inference via [`vision-inference`](rust/crates/vision-inference)).
 
+## Three-parcel workcell on a Mac
+
+Run the CPU exercise locally with no cloud account. Use Python 3.11, stable Rust
+and the pinned Menagerie checkout from the single-parcel setup below. From
+the project root, in your virtual environment:
+
+```sh
+python -m pip install -e ".[demo,warp]"
+cargo build --locked --release --manifest-path rust/Cargo.toml --bin depth-components
+python scripts/workcell.py
+```
+
+- **Perception.** Three 24-frame feeder sequences include RGB, 16-bit millimetre
+  depth, intrinsics and centre labels. Depth includes seeded noise, missing
+  pixels and a centre strip outage at frame 10. Rust finds four-connected
+  components in a calibrated depth band. Python fits rectangular tops and
+  checks nominal dimensions, then associates detections by gated constant
+  velocity. Tracking ends at pickup. The centre lane ID selects the target.
+- **Grasp.** NVIDIA Warp on CPU checks its fitted pose against the input depth.
+  A top-down pinch follows the observed long axis. Inverse kinematics generates
+  waypoints. Three heights are simulated on physics copies before execution.
+  Barrier, neighboring parcel and robot self contacts invalidate a candidate.
+  This is a discrete contact check with known scene geometry. It does not
+  guarantee clearance on hardware.
+- **Learning.** An epsilon-greedy contextual bandit trains in 18 one-step
+  simulation episodes. Context is the configured obstacle height bin. A failed
+  grasp earns -1 and success earns one minus hand height in metres. Training
+  uses the known initial pose at one yaw. Evaluation uses detected poses, new
+  yaws and different barrier heights. Compare fixed-low, greedy and checked
+  results separately. The bandit ranks paths, while preflight can veto them.
+- **Evidence.** `runs/workcell/summary.json` contains rewards and action values.
+  Folders 0–2 contain predictions, candidate outcomes, trajectory samples,
+  images and dataset labels. The detector never receives the labels. The
+  scenarios are deterministic simulation tests with identical parcels.
+
+Run `cargo run --release --locked --manifest-path rust/Cargo.toml --example decode_bench`
+to compare the separate YOLO postprocessor with its scalar reference. It checks
+all outputs before timing synthetic scores. This does not measure ONNX model
+execution. The workcell uses the native depth detector, without neural weights.
+
 ## Run a depth-guided pick and place
 
 The CPU demo drives the Franka Panda model in MuJoCo. The overhead depth camera

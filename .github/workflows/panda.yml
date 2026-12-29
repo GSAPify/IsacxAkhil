@@ -2,7 +2,7 @@ name: Panda pick and place
 
 on:
   pull_request:
-    paths: ["src/**", "scripts/panda_pick.py", "scripts/warp_depth.py", "scripts/verify_pick.py", "pyproject.toml", ".github/workflows/panda.yml"]
+    paths: ["src/**", "scripts/workcell.py", "rust/crates/vision-inference/src/bin/depth-components.rs", "scripts/panda_pick.py", "scripts/warp_depth.py", "scripts/verify_pick.py", "pyproject.toml", ".github/workflows/panda.yml"]
   workflow_dispatch:
 
 permissions:
@@ -29,6 +29,19 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
       - run: python scripts/verify_pick.py runs/panda --warp-check
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: cargo build --manifest-path rust/Cargo.toml --release --locked --bin depth-components
+      - run: xvfb-run -a python scripts/workcell.py
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workcell
+          path: runs/workcell/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
