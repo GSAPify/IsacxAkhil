@@ -99,6 +99,33 @@ visibility. A rejected frame hides the green lines. The file uses metres
 and a Z-up world. GitHub Actions also publishes it in the Warp artifact
 with the original depth, reference labels and scores.
 
+## Headless Isaac Sim on a Linux GPU VM
+
+Use a fresh x86-64 VM with an RTX-capable GPU, a compatible graphics driver,
+Docker and NVIDIA Container Toolkit. Follow NVIDIA's [cloud guide](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_cloud.html)
+and [container prerequisites](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_container.html).
+A CUDA-only compute instance may lack ray tracing or Vulkan support.
+The runner needs outbound access to NGC and Isaac assets. It opens no streaming ports.
+
+Check the total price, including disk, and arrange instance deletion before starting.
+The timeout below bounds the Docker workload only. It cannot stop VM billing.
+After reviewing and accepting NVIDIA's license, run from the checkout on the VM:
+
+```sh
+ACCEPT_EULA=Y python3 scripts/cloud/rtx_job.py --out runs/trial-01 --timeout 1800
+```
+
+Use a fresh output directory per job. The launcher stages only the required
+source files, runs the 5.1.0 container compatibility checker, captures GPU and
+simulation logs, and replays the result before removing its container.
+The host requires Python 3.10+ and no Python packages. The caller needs permission
+to run Docker. A failed job may leave partial diagnostics in the output directory.
+
+Copy the whole run directory to the laptop. Verify the timestamped capture with
+`python -m isaacx.perception.acceptance <capture-directory>` in the dev environment.
+Delete the temporary instance and storage when finished. On
+[Brev](https://docs.nvidia.com/brev/concepts/gpu-instances) stopping alone can leave storage charges.
+
 ## Isaac Sim 5.1 acceptance run (GPU validation pending)
 
 Use the full RTX-enabled Isaac environment described below, separate from the
