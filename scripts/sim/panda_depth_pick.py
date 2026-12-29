@@ -1,6 +1,7 @@
 """Isaac Sim 5.1 standalone acceptance run. Requires the full RTX camera stack."""
 
 import json
+import os
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,10 +20,13 @@ def main():
     from isaacsim.sensors.camera import Camera
     from PIL import Image
 
+    from isaacx.perception.acceptance import GOAL, MAX_STEPS, SETTLE_STEPS, evaluate
     from isaacx.perception.backproject import Intrinsics
     from isaacx.perception.replay import replay
 
-    out = Path("runs/isaac") / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    out = Path(os.getenv("ISAACX_OUTPUT", "runs/isaac")) / datetime.now(UTC).strftime(
+        "%Y%m%dT%H%M%S%fZ"
+    )
     out.mkdir(parents=True)
     world = World(stage_units_in_meters=1.0)
     world.scene.add_default_ground_plane()
@@ -77,12 +81,11 @@ def main():
     if np.linalg.norm(pickup[:2] - camera_xyz[:2]) > 0.10 or not 0.018 < pickup[2] < 0.032:
         raise ValueError("estimated pose outside pickup area")
     # Fixed wrist orientation for an axis-aligned test parcel.
-    target = np.array([0.45, 0.20, 0.025])
+    target = np.array(GOAL)
     controller = PickPlaceController(name="pick", gripper=robot.gripper, robot_articulation=robot)
     controller.reset()
-    initial = box.get_world_pose()[0].copy()
-    peak = 0.0
-    for _step in range(5000):
+    positions = [box.get_world_pose()[0].tolist()]
+    for _step in range(MAX_STEPS):
         action = controller.forward(
             picking_position=pickup.copy(),
             placing_position=target.copy(),
@@ -90,33 +93,19 @@ def main():
         )
         robot.apply_action(action)
         world.step(render=False)
-        peak = max(peak, float(box.get_world_pose()[0][2]))
+        positions.append(box.get_world_pose()[0].tolist())
         if controller.is_done():
             break
-    for _ in range(120):
+    done = bool(controller.is_done())
+    for _ in range(SETTLE_STEPS):
         world.step(render=False)
-    final = box.get_world_pose()[0]
-    miss = float(np.linalg.norm(final[:2] - target[:2]))
-    error = float(np.linalg.norm(pickup - initial))
-    success = bool(
-        controller.is_done()
-        and error < 0.01
-        and peak > 0.12
-        and miss < 0.025
-        and abs(final[2] - 0.025) < 0.005
-    )
-    metrics = dict(
-        estimated=asdict(pose),
-        steps=_step + 1,
-        peak_z_m=peak,
-        pose_error_m=error,
-        placement_error_m=miss,
-        final_xyz_m=final.tolist(),
-        success=success,
-    )
+        positions.append(box.get_world_pose()[0].tolist())
+    trace = dict(controller_done=done, steps=_step + 1, parcel_xyz_m=positions)
+    (out / "trajectory.json").write_text(json.dumps(trace, allow_nan=False))
+    metrics = evaluate(out)
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2))
     print(metrics, flush=True)
-    if not success:
+    if not metrics["success"]:
         raise RuntimeError("Isaac pick and place failed acceptance criteria")
 
 

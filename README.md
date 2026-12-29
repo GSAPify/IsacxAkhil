@@ -116,7 +116,9 @@ provides calibration and distance to the image plane. The
 gets its pickup location from the saved depth image. Wrist orientation is fixed.
 A pass requires controller completion, initial pose error under 10 mm, a lift
 above 120 mm, horizontal miss under 25 mm and final centre height within 5 mm
-of 25 mm. Inspect `runs/isaac/<timestamp>/metrics.json` for `success: true`.
+of 25 mm. The final 30 steps must stay within 2 mm of the final position. Inspect `runs/isaac/<timestamp>/metrics.json` for `success: true`.
+Run `python -m isaacx.perception.acceptance runs/isaac/<timestamp>` on a downloaded
+capture to recompute the result from depth and trajectory.json independently of metrics.json.
 A missing file, renderer crash or timeout is not a pass. The lightweight
 physics-only Kit configuration cannot validate an RTX sensor.
 
