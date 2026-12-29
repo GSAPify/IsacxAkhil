@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Akhil Singh · Panda workcell</title>
+<style>
+*{box-sizing:border-box}body{background:#0b1016;color:#e9eef3;font:15px/1.45 system-ui;margin:0}
+main{width:min(1140px,94vw);margin:30px auto 50px}
+header,.bar,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.row{justify-content:space-between}header{border-bottom:1px solid #28323e;padding-bottom:18px}
+small,.tag,#frame,th,button{font:12px ui-monospace,monospace;letter-spacing:.03em}
+small,th{color:#94a7bb;text-transform:uppercase}
+b,.tag{color:#78edd4}h1{font-size:clamp(26px,4vw,44px);margin:0;letter-spacing:-.05em}
+nav{margin:24px 0 18px}nav div{margin-right:auto}nav section{display:flex;gap:6px}
+button{background:#192432;border:1px solid #304154;color:#cfdfef;padding:10px 14px;border-radius:7px;cursor:pointer}
+button:hover{border-color:#78edd4}button[aria-pressed=true],#play{color:#061820;background:#78edd4;border-color:#78edd4}
+.grid{display:grid;grid-template-columns:1.52fr 1fr;gap:16px}
+figure,article{border:1px solid #2b3543;border-radius:14px;overflow:hidden;background:#111923;margin:0}
+canvas{display:block;width:100%;background:#243349}figcaption,article{padding:18px}
+aside{display:grid;gap:14px;align-content:start}p{color:#aabccc;font-size:14px;margin:8px 0 0}
+input{width:100%;accent-color:#78edd4;margin:16px 0;cursor:pointer}
+.bar button{padding:9px 12px}#frame{margin-left:auto;color:#aabccc}
+h2{margin:0;font-size:19px;letter-spacing:-.03em}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}
+.stats strong{display:block;font-size:23px;font-weight:550}
+table{border-collapse:collapse;text-align:left;width:100%;font-size:13px;font-variant-numeric:tabular-nums;margin-top:10px}
+th,td{padding:8px 3px;border-bottom:1px solid #253342}th{font-size:10px}
+td:last-child,th:last-child{text-align:right}td.fail{color:#ffa383}tr.selected{color:#78edd4}
+svg{width:100%;display:block;margin:6px 0}details{margin:16px 0;background:#111923;padding:16px;border-radius:10px}summary{cursor:pointer}
+@media(max-width:840px){.grid{grid-template-columns:1fr}.bar button,nav button{padding:9px 8px}main{margin-top:16px}.stats strong{font-size:19px}}
+</style>
+<main>
+<header><b>AKHIL SINGH &nbsp; / &nbsp; ROBOTICS</b><small>MuJoCo · NVIDIA Warp CPU · Recorded simulation</small></header>
+<nav><div><h1>Panda pick &amp; place</h1><p>Choose a barrier height to compare grasp plans.</p></div><section id="cases"></section></nav>
+<div class="grid">
+<figure><canvas id="view" width="640" height="480" aria-label="Recorded camera frames and track IDs"></canvas>
+<figcaption><div class="row"><h2 id="stage"></h2><span class="tag" id="detail"></span></div>
+<input type="range" min="0" id="slider" aria-label="Replay frame">
+<div class="bar"><button id="play">Play</button><button id="scan">Scan</button><button id="drop">Dropout</button><button id="lift">Lift</button><button id="end">Finish</button><span id="frame"></span></div>
+<p id="hint"></p></figcaption></figure>
+<aside>
+<article><div class="row"><h2>Trial results</h2><span class="tag" id="verdict"></span></div><div id="stats" class="stats"></div>
+<small>Parcel height · mm</small><svg viewBox="0 0 375 93" id="graph" aria-label="Parcel height through time"></svg>
+<p id="track"></p></article>
+<article><div class="row"><h2>Transfer plans</h2><small>Simulated first</small></div>
+<table><thead><tr><th>Hand height</th><th>Value</th><th>Contact check</th></tr></thead><tbody id="plans"></tbody></table>
+<p id="reason"></p></article>
+<article><h2>Policy comparison</h2><div class="stats" id="comparison"></div><p id="rl"></p></article>
+</aside></div>
+<details><summary>How to read this experiment</summary>
+<p>Rust groups connected depth pixels. A gated tracker follows three parcels through the scripted feeder sequence, including a missing strip in frame 10. The robot targets the original middle track. Warp checks the fitted top surface against the final scan. This is a geometric consistency check on synthetic inputs.</p>
+<p>Each training episode chooses a hand height from the configured barrier category. A successful placement earns one minus height in metres and a failure earns −1. The table shows mean rewards. The fixed policy always takes the lowest path. The greedy policy picks the largest value. The checked policy can veto that choice after simulating contacts. The chart uses the simulated parcel centre, sampled through execution.</p>
+<p>All three scenes use the same parcel dimensions. These small controlled trials do not establish real-world reliability.</p></details>
+</main>
+<script id="data" type="application/json">__WORKCELL_DATA__</script>
+<script>
+const $=id=>document.getElementById(id), {trials,summary:s}=JSON.parse($("data").textContent);
+const ctx=$("view").getContext("2d"), mm=m=>Math.round(m*1000), stats=items=>items.map(([title,val])=>'<div><small>'+title+'</small><strong>'+val+'</strong></div>').join('');
+let trial,index,timer,serial=0;
+function pause(){clearInterval(timer);timer=null;$("play").textContent="Play"}
+function seek(n){
+ const t=trial, version=++serial;
+ index=n;$("slider").value=n;
+ const scan=n<t.tracks.length, j=n-t.tracks.length, motion=t.motion[j], row=t.tracks[n];
+ $("frame").textContent=(n+1)+" / "+t.images.length;
+ $("stage").textContent=scan?"Feeder scan":motion.stage;
+ $("detail").textContent=scan?row.length+" of 3 visible":mm(motion.xyz[2])+" mm above table";
+ $("hint").textContent=scan?(n===10?"The centre depth strip is missing. Step forward to see the recovered ID.":"Track "+t.target+" is the target. Boxes come from depth, overlaid on RGB."):"The parcel moves through finger contact. The red block is the barrier.";
+ $("cursor").setAttribute("cx",8+358*Math.max(0,j)/(t.motion.length-1));
+ $("cursor").setAttribute("cy",84-230*(motion?motion.xyz[2]:t.motion[0].xyz[2]));
+ const img=new Image();
+ img.onload=()=>{
+  if(version!==serial)return;
+  ctx.drawImage(img,0,0);
+  if(!scan)return;
+  if(n===10){ctx.fillStyle="#0c1520da";ctx.fillRect(240,0,160,480);ctx.fillStyle="#ffd39c";ctx.font="15px monospace";ctx.fillText("DEPTH DROPOUT",260,240)}
+  for(const o of row){
+   const [x,y,x2,y2]=o.box, target=o.id===t.target;
+   ctx.strokeStyle=ctx.fillStyle=target?"#80ffe3":"#fff";ctx.lineWidth=3;ctx.strokeRect(x,y,x2-x,y2-y);
+   ctx.fillRect(x,y-25,target?110:50,25);ctx.fillStyle="#111923";ctx.font="bold 15px monospace";
+   ctx.fillText("#"+o.id+(target?" TARGET":""),x+6,y-7)
+  }
+ };
+ img.src="data:image/jpeg;base64,"+t.images[n]
+}
+function select(i){
+ pause();const t=trial=trials[i],q=t.tracking;
+ Array.from($("cases").children).forEach((b,j)=>b.setAttribute("aria-pressed",i===j));
+ $("slider").max=t.images.length-1;
+ $("verdict").textContent=t.result.success?"PASS":"FAIL";
+ $("stats").innerHTML=stats([["Matched",q.matches+"/"+q.expected],["ID swaps",q.switches],["Miss",t.result.miss_mm.toFixed(2)+" mm"]]);
+ const pts=t.motion.map((m,k)=>(8+358*k/(t.motion.length-1))+","+(84-230*m.xyz[2])).join(" ");
+ $("graph").innerHTML='<path d="M8 84H366M8 50H366M8 16H366" stroke="#334355"/><polyline points="'+pts+'" stroke="#78edd4" stroke-width="2.5" fill="none"/><circle id="cursor" r="5" fill="#fff"/>';
+ $("track").textContent="Warp top-face overlap "+(100*t.warp.top_iou).toFixed(2)+"%. One deliberate depth outage.";
+ $("plans").innerHTML=t.plans.map((p,k)=>'<tr class="'+(k===t.chosen?'selected':'')+'"><td>'+mm(s.heights[k])+' mm</td><td>'+s.q[i][k].toFixed(3)+'</td><td class="'+(p.success?'':'fail')+'">'+(k===t.chosen?'Selected':p.reason)+'</td></tr>').join('');
+ $("reason").textContent="Selected "+mm(s.heights[t.chosen])+" mm for the "+mm(t.barrier)+" mm barrier. "+(t.greedy===t.chosen?"The first choice passed.":"The first choice was vetoed.");
+ seek(0)
+}
+trials.forEach((t,i)=>{let b=document.createElement('button');b.textContent=mm(t.barrier)+" mm";b.onclick=()=>select(i);$("cases").appendChild(b)});
+$("comparison").innerHTML=stats([["Fixed low",s.fixed],["Greedy",s.greedy],["Checked",s.executed]].map(([key,v])=>[key,v+"/"+trials.length]));
+$("rl").textContent=s.episodes.length+" training episodes · epsilon-greedy contextual bandit · "+trials.length+" evaluation scenes";
+$("slider").oninput=e=>{pause();seek(+e.target.value)};
+$("play").onclick=()=>{if(timer){pause();return}if(index===trial.images.length-1)seek(0);$("play").textContent="Pause";timer=setInterval(()=>index===trial.images.length-1?pause():seek(index+1),85)};
+for(const id of ["scan","drop","lift","end"])$(id).onclick=()=>{pause();seek({scan:0,drop:10,lift:trial.tracks.length+trial.motion.findIndex(m=>m.stage==="Transfer")-1,end:trial.images.length-1}[id])};
+select(2);
+</script></html>

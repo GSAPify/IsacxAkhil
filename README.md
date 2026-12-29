@@ -12,7 +12,19 @@ the project root, in your virtual environment:
 python -m pip install -e ".[demo,warp]"
 cargo build --locked --release --manifest-path rust/Cargo.toml --bin depth-components
 python scripts/workcell.py
+python scripts/workcell_report.py runs/workcell runs/workcell/replay.html
 ```
+
+Open `runs/workcell/replay.html` in a browser. The images and trial data are
+embedded. Select a barrier height, jump to **Dropout**, then advance one frame
+to check whether the target keeps its ID. **Lift** shows the arm before transfer.
+The height graph is sampled from the physics run. The controls replay recorded
+episodes and do not run the simulator.
+
+On macOS, after the initial installation into `.venv` with the model at
+`runs/models/franka_emika_panda` and Rust crates cached, double-click
+`scripts/run_workcell.command` to rebuild the detector offline, train the
+policy, evaluate each scene and open a fresh replay.
 
 - **Perception.** Three 24-frame feeder sequences include RGB, 16-bit millimetre
   depth, intrinsics and centre labels. Depth includes seeded noise, missing
