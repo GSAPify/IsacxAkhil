@@ -5,8 +5,10 @@ use std::io::{self, Read};
 
 fn detect(raw: &[u8], width: usize, near: u16, far: u16) -> Vec<[usize; 5]> {
     let mut mask: Vec<bool> = raw
-        .chunks_exact(2)
-        .map(|b| (near..=far).contains(&u16::from_le_bytes([b[0], b[1]])))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| (near..=far).contains(&u16::from_le_bytes(*b)))
         .collect();
     let mut out = Vec::new();
     let mut stack = Vec::new();
