@@ -46,6 +46,42 @@ upright box with a rectangular top. This tests a constrained simulated grasp.
 Arbitrary 6-DoF YCB recognition, collision-aware planning and physical hardware
 validation remain open.
 
+## NVIDIA Warp depth benchmark
+
+Run on Apple Silicon or Linux in a separate Python 3.11 environment:
+
+```sh
+python -m pip install -e ".[warp]"
+python scripts/warp_depth.py --device cpu --count 100 --seed 42
+python scripts/score_depth.py runs/warp
+```
+
+[NVIDIA Warp](https://nvidia.github.io/warp/latest/user_guide/installation.html)
+compiles the ray-box kernel on the selected device. Apple Silicon uses CPU.
+On a compatible CUDA host request `--device cuda:0` explicitly. The NumPy
+estimator runs on CPU in either case. This benchmark needs neither Kit nor
+a Windows workstation.
+
+Each 320 × 240 PNG stores optical depth in millimetres, with zero background.
+The estimator receives only the segmented depth and camera intrinsics.
+It fits two perpendicular planes with RANSAC, constructs the third axis and
+orders axes by side length. The scorer reads the reference poses separately,
+accounting for the four equivalent rotations of a box with distinct sides.
+A pass requires both <5 mm centre error and <5° orientation error. Rejections
+count as misses. Below 90% the scorer exits nonzero. Inspect `scores.json`
+for every rotation, centre, error or rejection reason.
+
+| CPU run | Frames | Passed | Rejected |
+| --- | ---: | ---: | ---: |
+| Seed 42 | 100 | 94 | 6 |
+| Seed 73 | 500 | 490 | 10 |
+
+Reproduce the second run with `--count 500 --seed 73 --out runs/holdout`
+and score that folder. Measurements used Warp 1.20.1 on Apple Silicon.
+The scene contains one isolated 140 × 85 × 45 mm cuboid in a random
+orientation. Near-frontal views can hide the second face. This experiment
+does not measure segmentation, clutter, YCB generalization or RTX performance.
+
 ## Isaac Sim 5.1 acceptance run (GPU validation pending)
 
 Use the full RTX-enabled Isaac environment described below, separate from the
@@ -99,50 +135,29 @@ Stretch goal: use the pose output to toss soft YCB balls into bins with a ballis
 | [`docs/VISION_PIPELINE.md`](docs/VISION_PIPELINE.md) | Python ↔ ONNX ↔ Rust responsibilities and commands. |
 | [`notebooks/`](notebooks/) | Sanity-check notebooks for data and pose visualization. |
 | [`scripts/`](scripts/) | Utilities (e.g. YOLO → ONNX export, GPU stress test). [`scripts/sim/`](scripts/sim/) holds Isaac Sim entry points such as the headless Franka scene smoke test. |
-| [`src/isaacx/`](src/isaacx/) | Python package. Today: the typed config loader (`isaacx.config`). Simulation, data, training and tracking code lands here as each phase starts. |
+| [`src/isaacx/`](src/isaacx/) | Python package. Configuration, depth geometry, tabletop and cuboid pose, replay and ballistics. |
 | [`tests/`](tests/) | Pytest suite for `isaacx`; runs without Isaac Sim, torch or a GPU. |
 | [`rust/`](rust/) | Cargo workspace; [`vision-inference`](rust/crates/vision-inference) loads exported ONNX models. |
 
 Large or generated artifacts (`*.onnx`, `*.pt`, local venvs, build outputs) are listed in [`.gitignore`](.gitignore).
 
-## Prerequisites
+## Optional RTX environment
 
-- **Windows** (paths in docs assume PowerShell).
-- **Python 3.11** and a virtual environment (this repo convention: `env_isaacsim`).
-- **Isaac Sim** (optional for inference export): install per [NVIDIA Isaac Sim 5.1](https://docs.isaacsim.omniverse.nvidia.com/) docs, e.g. `pip install isaacsim[all,extscache]==5.1.0 --extra-index-url https://pypi.nvidia.com` into that venv.
-- **Rust** ([rustup](https://rustup.rs/)) for the `vision-inference` crate. ONNX Runtime native deps typically need **Visual Studio Build Tools** with **Desktop development with C++**.
-- **NVIDIA GPU/driver** visible through `nvidia-smi`; RTX 30-series is the minimum target for Isaac Sim, RTX 40-series is more comfortable.
-- **Remote workstation access** to `AKHIL-ASUS` through VS Code/Cursor Remote SSH before starting long Isaac Sim or dataset-generation runs.
+Only the Isaac workflows require an RTX host. Use an Ubuntu x86-64 GPU
+machine meeting the [Isaac Sim 5.1 requirements](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/requirements.html).
+The commands below assume the repository root and a fresh environment.
+Keep the optional Warp benchmark in its own environment to avoid changing
+the simulator's dependencies.
 
-## Remote readiness checklist
-
-Run these checks from a fresh PowerShell SSH session on `AKHIL-ASUS` before beginning Phase 1:
-
-```powershell
-cd G:\Robotics
+```sh
 nvidia-smi
-.\activate.ps1
-python -m pip install -r requirements.txt
-python -c "import torch; print(torch.cuda.is_available(), torch.__version__)"
-.\scripts\gpu_test.ps1 -MonitorOnly
-```
-
-If PyTorch reports `False` for CUDA, reinstall the CUDA wheel inside `env_isaacsim`:
-
-```powershell
-.\activate.ps1
-python -m pip install --upgrade --force-reinstall torch==2.7.0+cu126 torchvision==0.22.0+cu126 --index-url https://download.pytorch.org/whl/cu126
-python -c "import torch; print(torch.cuda.is_available(), torch.__version__, torch.version.cuda)"
-```
-
-For Rust:
-
-```powershell
-$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
-rustc --version
-cargo --version
-cd G:\Robotics\rust
-cargo build -p vision-inference --release
+python3.11 -m venv env_isaacsim
+source env_isaacsim/bin/activate
+python -m pip install --upgrade pip
+python -m pip install "isaacsim[all,extscache]==5.1.0" --extra-index-url https://pypi.nvidia.com
+python -m pip install -e . "pillow>=10" "numpy==1.26.0"
+python -m pip check
+python scripts/sim/panda_depth_pick.py
 ```
 
 ## Development
@@ -167,7 +182,7 @@ The headless Franka scene smoke test (the Phase 1 check from `LOG.md`) needs the
 python scripts\sim\franka_scene_smoke.py
 ```
 
-## Quick start
+## Optional Windows YOLO and Rust workflow
 
 From the repository root:
 
@@ -220,7 +235,7 @@ More detail: [`docs/VISION_PIPELINE.md`](docs/VISION_PIPELINE.md).
 
 ### Phase 1: Foundation, weeks 1-2
 
-Install and validate Isaac Sim on `AKHIL-ASUS`, work through the official tutorials, and build a scripted scene with a Franka arm, table, primitives, and rendered output. Then replace primitives with selected YCB USD assets, mount a wrist camera, and capture one RGB-D frame plus ground-truth 6-DoF pose JSON per object.
+Install and validate Isaac Sim on an RTX host, work through the official tutorials, and build a scripted scene with a Franka arm, table, primitives, and rendered output. Then replace primitives with selected YCB USD assets, mount a wrist camera, and capture one RGB-D frame plus ground-truth 6-DoF pose JSON per object.
 
 Do not move past this phase until scripted spawning and pose ground truth are reliable.
 
