@@ -192,12 +192,15 @@ pytest
 Load the config in code with `isaacx.config.load_config("configs/default.yaml")`. Unknown keys,
 thresholds outside `[0, 1]` and an `imgsz` that is not a multiple of 32 fail at load time.
 
-The headless Franka scene smoke test (the Phase 1 check from `LOG.md`) needs the Isaac Sim venv:
+With the RTX environment active, run the physics smoke test from the repository root:
 
-```powershell
-.\activate.ps1
-python scripts\sim\franka_scene_smoke.py
+```sh
+python scripts/sim/franka_scene_smoke.py
 ```
+
+The launcher generates a temporary Kit experience from the installed Python
+package's extension directories. It does not require a fixed drive or working
+directory. This smoke test steps physics without validating a camera.
 
 ## Optional Windows YOLO and Rust workflow
 

@@ -1,10 +1,21 @@
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
+import isaacsim
 import numpy as np
 from isaacsim import SimulationApp
 
+from isaacx.kit import write_experience
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HEADLESS_EXPERIENCE = REPO_ROOT / "configs" / "isaac" / "hello_world_headless.kit"
+
+scratch = TemporaryDirectory()
+experience = write_experience(
+    HEADLESS_EXPERIENCE,
+    Path(isaacsim.__file__).parent,
+    Path(scratch.name) / HEADLESS_EXPERIENCE.name,
+)
 
 simulation_app = SimulationApp(
     {
@@ -15,7 +26,7 @@ simulation_app = SimulationApp(
         "multi_gpu": False,
         "physics_gpu": 0,
     },
-    experience=str(HEADLESS_EXPERIENCE),
+    experience=str(experience),
 )
 
 from isaacsim.core.api import World
@@ -70,9 +81,10 @@ def main() -> None:
     for _ in range(300):
         world.step(render=False)
 
-    print("Closing Isaac Sim...", flush=True)
-    simulation_app.close()
-
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        simulation_app.close()
+        scratch.cleanup()
