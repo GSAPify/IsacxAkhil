@@ -35,31 +35,45 @@ pub fn decode_yolov8(shape: &[usize], data: &[f32], conf: f32) -> Result<Vec<Det
         "expected at least one class channel after the 4 box channels, got {channels} channels"
     );
     ensure!(
-        data.len() == channels * anchors,
-        "output has {} values but shape {shape:?} needs {}",
-        data.len(),
-        channels * anchors
+        channels.checked_mul(anchors) == Some(data.len()),
+        "tensor size mismatch"
     );
-
-    let at = |c: usize, i: usize| data[c * anchors + i];
+    // Most anchors fall below threshold. Scan class rows contiguously, then
+    // recover the first winning class only for surviving anchors.
+    const TILE: usize = 256;
     let mut detections = Vec::new();
-    for i in 0..anchors {
-        let (class_id, score) =
-            (4..channels)
-                .map(|c| (c - 4, at(c, i)))
-                .fold(
-                    (0, f32::MIN),
-                    |best, cur| if cur.1 > best.1 { cur } else { best },
-                );
-        if score < conf {
-            continue;
+    for start in (0..anchors).step_by(TILE) {
+        let n = (anchors - start).min(TILE);
+        let mut scores = [f32::MIN; TILE];
+
+        for c in 4..channels {
+            let base = c * anchors + start;
+            for (j, &value) in data[base..base + n].iter().enumerate() {
+                if value > scores[j] {
+                    scores[j] = value;
+                }
+            }
         }
-        let (cx, cy, w, h) = (at(0, i), at(1, i), at(2, i), at(3, i));
-        detections.push(Detection {
-            class_id,
-            score,
-            bbox: [cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0],
-        });
+        for (j, &score) in scores[..n].iter().enumerate() {
+            if score < conf {
+                continue;
+            }
+            let i = start + j;
+            let class_id = (4..channels)
+                .position(|c| data[c * anchors + i] == score)
+                .unwrap_or(0);
+            let (cx, cy, w, h) = (
+                data[i],
+                data[anchors + i],
+                data[2 * anchors + i],
+                data[3 * anchors + i],
+            );
+            detections.push(Detection {
+                class_id,
+                score,
+                bbox: [cx - w / 2., cy - h / 2., cx + w / 2., cy + h / 2.],
+            });
+        }
     }
     Ok(detections)
 }
@@ -165,4 +179,24 @@ mod tests {
         let scores: Vec<f32> = kept.iter().map(|d| d.score).collect();
         assert_eq!(scores, vec![0.9, 0.8, 0.7]);
     }
+}
+
+#[test]
+fn tile_boundaries_ties_and_empty_output() {
+    for n in [0, 1, 255, 256, 257, 8400] {
+        let mut data = vec![0.; 7 * n];
+        for i in 0..n {
+            data[i] = i as f32;
+            data[4 * n + i] = f32::NAN;
+            data[5 * n + i] = 0.5;
+            data[6 * n + i] = if i % 3 == 0 { 0.8 } else { 0.5 };
+        }
+        let result = decode_yolov8(&[1, 7, n], &data, 0.5).unwrap();
+        assert_eq!(result.len(), n);
+        for (i, d) in result.iter().enumerate() {
+            assert_eq!(d.class_id, if i % 3 == 0 { 2 } else { 1 });
+            assert_eq!(d.bbox[0], i as f32);
+        }
+    }
+    assert!(decode_yolov8(&[1, usize::MAX, 2], &[], 0.5).is_err());
 }
