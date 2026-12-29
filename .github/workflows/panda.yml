@@ -2,7 +2,7 @@ name: Panda pick and place
 
 on:
   pull_request:
-    paths: ["src/**", "scripts/panda_pick.py", "pyproject.toml", ".github/workflows/panda.yml"]
+    paths: ["src/**", "scripts/panda_pick.py", "scripts/warp_depth.py", "scripts/verify_pick.py", "pyproject.toml", ".github/workflows/panda.yml"]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m pip install -e ".[demo]"
+      - run: python -m pip install -e ".[demo,warp]"
       - uses: actions/checkout@v4
         with:
           repository: google-deepmind/mujoco_menagerie
@@ -25,9 +25,10 @@ jobs:
           sparse-checkout: franka_emika_panda
           path: runs/models
           persist-credentials: false
-      - run: xvfb-run -a python scripts/panda_pick.py runs/models/franka_emika_panda --video
+      - run: xvfb-run -a python scripts/panda_pick.py runs/models/franka_emika_panda --video --warp-check
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
+      - run: python scripts/verify_pick.py runs/panda --warp-check
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -13,7 +13,7 @@ attaches it to the hand or writes its pose. The green patch marks the target.
 From a Python 3.11 virtual environment at the repository root, run once:
 
 ```sh
-python -m pip install -e ".[demo]"
+python -m pip install -e ".[demo,warp]"
 git clone --filter=blob:none --no-checkout https://github.com/google-deepmind/mujoco_menagerie.git runs/models
 git -C runs/models sparse-checkout set franka_emika_panda
 git -C runs/models checkout 0b8773ab17a2472e819ac366cd9f73d4df352435
@@ -22,7 +22,7 @@ git -C runs/models checkout 0b8773ab17a2472e819ac366cd9f73d4df352435
 Then run:
 
 ```sh
-python scripts/panda_pick.py runs/models/franka_emika_panda --video
+python scripts/panda_pick.py runs/models/franka_emika_panda --video --warp-check
 ```
 
 On Linux without a display, prepend `xvfb-run -a`. The model comes from
@@ -32,11 +32,25 @@ a video and JSON metrics. A nonzero exit signals an error or failed trial.
 Use `--angle -20 --offset -0.025 --out runs/second` to vary the initial yaw
 (degrees) and x offset (metres). Omit `--video` for faster trials.
 
+After release the arm parks and a second camera measures the parcel against the
+goal. The visual check requires a horizontal miss below 25 mm and a change of
+less than 4 mm in each fitted dimension. With `--warp-check`, NVIDIA Warp on
+CPU renders the fitted cuboid into both camera views. The top-face masks must
+overlap at least 95% by intersection over union, and their mean absolute depth
+residual must be below 2 mm. This checks consistency with the input images.
+Simulator coordinates supply a separate score. No cloud account is needed.
+
+Replay only the saved sensor data (no physics simulation or robot assets):
+
+```sh
+python scripts/verify_pick.py runs/panda --warp-check
+```
+
 Reproduce the [ten-case sweep](docs/results/panda.csv) with
-`python scripts/benchmark_panda.py runs/models/franka_emika_panda`.
-On Apple Silicon with Python 3.11 and MuJoCo 3.17.0, all ten trials passed
-with final XY error between 2.25 and 2.62 mm. These are deterministic scene
-variations with one parcel, not independent real-world trials.
+`python scripts/benchmark_panda.py runs/models/franka_emika_panda --warp-check`.
+On Apple Silicon with Python 3.11 and MuJoCo 3.17.0, all ten trials passed.
+Simulated camera errors ranged from 2.19 to 2.71 mm and the physics engine
+reported 2.25 to 2.61 mm. These are deterministic variations of one parcel.
 
 Success requires a box centre above 120 mm at lift, a final horizontal miss
 under 25 mm, and a settled centre height within 4 mm of 25 mm. The pose
