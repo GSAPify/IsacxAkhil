@@ -126,6 +126,23 @@ Copy the whole run directory to the laptop. Verify the timestamped capture with
 Delete the temporary instance and storage when finished. On
 [Brev](https://docs.nvidia.com/brev/concepts/gpu-instances) stopping alone can leave storage charges.
 
+### Transfer a trial from Brev
+
+For an existing personal **VM** in the active [Brev CLI organization](https://docs.nvidia.com/brev/cli/cli-overview),
+use the laptop dev environment. Confirm the VM name, cost and deletion plan first.
+After accepting the license, replace `my-rtx-vm` with its name:
+
+```sh
+ACCEPT_EULA=Y python scripts/cloud/brev_trial.py my-rtx-vm --out runs/brev-01 --timeout 1800
+```
+
+Only the runner and required Python modules are transferred. The helper attempts
+to retrieve logs even if the workload fails. A successful run writes
+`local-verification.json` after checking the downloaded capture on the laptop.
+It leaves the remote copy under a unique directory in `/tmp` for recovery.
+It never creates, stops or deletes instances. Delete the disposable VM after
+retrieving the run, including after a failed attempt. Live RTX validation is pending.
+
 ## Isaac Sim 5.1 acceptance run (GPU validation pending)
 
 Use the full RTX-enabled Isaac environment described below, separate from the
