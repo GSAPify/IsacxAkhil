@@ -10,9 +10,10 @@ from pathlib import Path
 import mujoco as mj
 import numpy as np
 from PIL import Image, ImageDraw
+from verify_pick import verify_placement
 
 from isaacx.perception.backproject import intrinsics_from_fov
-from isaacx.perception.tabletop import estimate_box
+from isaacx.perception.replay import replay
 
 CAMERA = (0.46, -0.16, 0.72)
 GOAL = np.array([0.46, 0.18])
@@ -39,6 +40,7 @@ def scene(folder: Path, angle: float, offset: float):
               rgba="1 .34 .07 1" condim="4" solref=".005 1"/>
       </body>
       <camera name="depth" pos="{" ".join(map(str, CAMERA))}" fovy="22"/>
+      <camera name="goal" pos="{GOAL[0]} {GOAL[1]} {CAMERA[2]}" fovy="22"/>
       <camera name="view" pos="1.54 -.9 1.34" xyaxes=".59 .81 0 -.4536 .3304 .8285"/>
     </extra>"""):
         world.append(elem)
@@ -67,7 +69,61 @@ def solve(model, scratch, joints, xyz, angle):
     raise RuntimeError(f"unreachable hand pose {xyz}")
 
 
-def run(folder, out, angle, offset, video):
+def evidence_frame(out, verification):
+    """Show the two camera observations, with a separate sensor-based verdict."""
+    frame = Image.new("RGB", (WIDTH, HEIGHT), "#101928")
+    draw = ImageDraw.Draw(frame)
+    draw.text((24, 22), "PANDA   /   CAMERA VERIFICATION", font_size=19, fill="#7bffdd")
+    for x, label, folder in [(24, "01   PICKUP", out), (328, "02   PLACEMENT", out / "goal")]:
+        draw.text((x, 80), label, font_size=15, fill="#bacce5")
+        with Image.open(folder / "rgb.png") as img:
+            frame.paste(img.resize((288, 216)), (x, 108))
+    if "visual_miss_mm" in verification:
+        draw.text(
+            (24, 348),
+            f"Goal error   {verification['visual_miss_mm']:.2f} mm",
+            font_size=28,
+            fill="white",
+        )
+        if verification["warp"]:
+            overlap = verification["warp"]["goal"]["top_iou"]
+            draw.text(
+                (24, 400),
+                f"NVIDIA Warp CPU   /   Goal surface IoU   {overlap:.2%}",
+                font_size=16,
+                fill="#bacce5",
+            )
+    verdict = "PASS" if verification["passed"] else "FAIL"
+    draw.text(
+        (520, 348), verdict, font_size=26, fill="#7bffdd" if verification["passed"] else "#ff9164"
+    )
+    return frame
+
+
+def capture(renderer, data, name, folder, camera):
+    """Control and verify from the same quantized observation saved for replay."""
+    folder.mkdir(exist_ok=True)
+    renderer.update_scene(data, camera=name)
+    Image.fromarray(renderer.render()).save(folder / "rgb.png")
+    renderer.enable_depth_rendering()
+    depth = renderer.render().copy()
+    renderer.disable_depth_rendering()
+    Image.fromarray(np.rint(depth * 1000).astype(np.uint16)).save(folder / "depth.png")
+    k = intrinsics_from_fov(
+        WIDTH, HEIGHT, math.degrees(2 * math.atan(WIDTH / HEIGHT * math.tan(math.radians(11))))
+    )
+    meta = dict(
+        intrinsics=asdict(k),
+        camera_resolution_wh_px=[WIDTH, HEIGHT],
+        camera_position_xyz_m=list(camera),
+        camera_lookat_xyz_m=[*camera[:2], 0],
+        table_z_m=0,
+        height_range_m=[0.03, 0.075],
+    )
+    (folder / "metadata.json").write_text(json.dumps(meta, indent=2))
+
+
+def run(folder, out, angle, offset, video, warp_check=False):
     out.mkdir(parents=True, exist_ok=True)
     model = scene(folder, math.radians(angle), offset)
     data = mj.MjData(model)
@@ -76,16 +132,8 @@ def run(folder, out, angle, offset, video):
     data.ctrl[7] = 255
     mj.mj_step(model, data, nstep=200)
     with mj.Renderer(model, height=HEIGHT, width=WIDTH) as renderer:
-        renderer.update_scene(data, camera="depth")
-        Image.fromarray(renderer.render()).save(out / "rgb.png")
-        renderer.enable_depth_rendering()
-        depth = renderer.render().copy()
-        renderer.disable_depth_rendering()
-        Image.fromarray(np.rint(depth * 1000).astype(np.uint16)).save(out / "depth.png")
-        k = intrinsics_from_fov(
-            WIDTH, HEIGHT, math.degrees(2 * math.atan(WIDTH / HEIGHT * math.tan(math.radians(11))))
-        )
-        pose = estimate_box(depth, k, CAMERA, 0, height_range=(0.03, 0.075))
+        capture(renderer, data, "depth", out, CAMERA)
+        pose = replay(out)
         print(pose, flush=True)
         x, y, h = pose.center_m
         yaw = math.remainder(pose.yaw_rad, math.pi)
@@ -99,6 +147,7 @@ def run(folder, out, angle, offset, video):
             ("Lower", [*GOAL, grasp + 0.005], 0, 0.9),
             ("Release", [*GOAL, grasp + 0.005], 255, 0.4),
             ("Retract", [*GOAL, 0.32], 255, 0.8),
+            ("Park", None, 255, 1.2),
         ]
         # The simulator pose is only read for evaluation.
         initial = data.body("parcel").xpos.copy()
@@ -113,7 +162,11 @@ def run(folder, out, angle, offset, video):
         try:
             for index, (name, target, grip, seconds) in enumerate(stages):
                 start = data.ctrl[:7].copy()
-                end = solve(model, scratch, start, target, yaw)
+                end = (
+                    np.array(HOME[:7])
+                    if target is None
+                    else solve(model, scratch, start, target, yaw)
+                )
                 steps = round(seconds / model.opt.timestep)
                 for i in range(steps):
                     t = min(1, (i + 1) / (steps * 0.82))
@@ -135,6 +188,12 @@ def run(folder, out, angle, offset, video):
                         writer.send(frame.tobytes())
                 checkpoints[name] = data.body("parcel").xpos.copy().tolist()
                 print(name, checkpoints[name], flush=True)
+            capture(renderer, data, "goal", out / "goal", (*GOAL, CAMERA[2]))
+            verification = verify_placement(out, warp_check)
+            if writer:
+                verdict = evidence_frame(out, verification).tobytes()
+                for _ in range(75):
+                    writer.send(verdict)
         finally:
             if writer:
                 writer.close()
@@ -147,10 +206,11 @@ def run(folder, out, angle, offset, video):
             position_error_mm=float(np.linalg.norm(initial - pose.center_m) * 1000),
             yaw_error_deg=abs(math.degrees(math.remainder(yaw - math.radians(angle), math.pi))),
             placement_error_mm=miss * 1000,
-            success=bool(passed),
+            verification=verification,
+            success=bool(passed and verification["passed"]),
         )
         (out / "metrics.json").write_text(json.dumps(result, indent=2))
-        if not passed:
+        if not result["success"]:
             raise SystemExit("Failed lift or placement acceptance test")
 
 
@@ -160,6 +220,11 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, default=Path("runs/panda"))
     parser.add_argument("--angle", type=float, default=18)
     parser.add_argument("--offset", type=float, default=0.018)
+    parser.add_argument(
+        "--warp-check",
+        action="store_true",
+        help="Check both depth captures with NVIDIA Warp on CPU",
+    )
     parser.add_argument("--video", action="store_true")
     args = parser.parse_args()
-    run(args.panda, args.out, args.angle, args.offset, args.video)
+    run(args.panda, args.out, args.angle, args.offset, args.video, args.warp_check)
