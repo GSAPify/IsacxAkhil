@@ -82,6 +82,23 @@ The scene contains one isolated 140 × 85 × 45 mm cuboid in a random
 orientation. Near-frontal views can hide the second face. This experiment
 does not measure segmentation, clutter, YCB generalization or RTX performance.
 
+### Inspect a run in OpenUSD
+
+After scoring, use the same laptop environment (keep usd-core separate from Kit):
+
+```sh
+python -m pip install -e ".[usd]"
+python scripts/export_depth_usd.py runs/warp runs/warp/replay.usdc
+```
+
+Open the stage in a USD viewer or Isaac Sim. Select `/Replay/Camera` and
+step through integer frames. Each frame is an independent trial.
+Blue points represent measured depth, orange lines show the reference and
+green lines show the fitted frame using known side lengths enlarged 3% for
+visibility. A rejected frame hides the green lines. The file uses metres
+and a Z-up world. GitHub Actions also publishes it in the Warp artifact
+with the original depth, reference labels and scores.
+
 ## Isaac Sim 5.1 acceptance run (GPU validation pending)
 
 Use the full RTX-enabled Isaac environment described below, separate from the
